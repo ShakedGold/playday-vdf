@@ -1,6 +1,6 @@
 # Playday VDF (Steam file format)
 
-NOTE: This entire repo is written entirely by AI, I did this because I could not find any implementation of a vdf parser in zigare there zig libraries that can parse VDF files, and I did not want to start a whole new project while working on playday
+NOTE: This entire repo is written entirely by AI, I did this because I could not find any implementation of a vdf parser in zig, and I did not want to start a whole new project while working on playday
 
 A Valve VDF (KeyValues) parser for Zig that deserializes directly into plain Zig structs via comptime reflection.
 
