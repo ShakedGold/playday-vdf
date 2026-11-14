@@ -51,7 +51,6 @@
 //! ```
 
 const std = @import("std");
-
 const Allocator = std.mem.Allocator;
 
 pub const Error = error{
@@ -219,9 +218,9 @@ inline fn isStringMap(comptime T: type) bool {
 }
 
 fn mapValueType(comptime T: type) type {
-    const kv = @typeInfo(@field(T, "KV")).@"struct".fields;
-    inline for (kv) |f| {
-        if (std.mem.eql(u8, f.name, "value")) return f.type;
+    const info = @typeInfo(@field(T, "KV")).@"struct";
+    inline for (info.field_names, info.field_types) |fName, fType| {
+        if (std.mem.eql(u8, fName, "value")) return fType;
     }
     @compileError("vdf: " ++ @typeName(T) ++ " is not a string-keyed map");
 }
@@ -325,21 +324,21 @@ fn parseMap(comptime T: type, parser: *Parser, allocator: Allocator, options: Pa
 }
 
 fn parseKeyValues(comptime T: type, parser: *Parser, allocator: Allocator, options: ParseOptions, terminator: Terminator) Error!T {
-    const fields = @typeInfo(T).@"struct".fields;
+    const info = @typeInfo(T).@"struct";
     var r: T = undefined;
-    var seen = [_]bool{false} ** fields.len;
-    var counts = [_]usize{0} ** fields.len;
-    inline for (fields) |f| {
-        switch (@typeInfo(unwrapOptional(f.type))) {
+    var seen: [info.field_names.len]bool = @splat(false);
+    var counts: [info.field_names.len]usize = @splat(0);
+    inline for (info.field_names, info.field_types) |fName, fType| {
+        switch (@typeInfo(unwrapOptional(fType))) {
             .pointer => |pi| if (pi.size == .slice and pi.child != u8) {
-                if (@typeInfo(f.type) == .optional) {
-                    @field(r, f.name) = null;
+                if (@typeInfo(fType) == .optional) {
+                    @field(r, fName) = null;
                 } else {
-                    @field(r, f.name) = try allocator.alloc(pi.child, 0);
+                    @field(r, fName) = try allocator.alloc(pi.child, 0);
                 }
             } else {},
             .array => |ai| if (ai.child != u8) {
-                @field(r, f.name) = std.mem.zeroes(f.type);
+                @field(r, fName) = std.mem.zeroes(fType);
             } else {},
             else => {},
         }
@@ -357,39 +356,39 @@ fn parseKeyValues(comptime T: type, parser: *Parser, allocator: Allocator, optio
             .string => |raw| {
                 const key = try unescape(allocator, raw);
                 var matched = false;
-                inline for (fields, 0..) |f, i| {
-                    if (f.is_comptime)
-                        @compileError("vdf: comptime field " ++ @typeName(T) ++ "." ++ f.name ++ " is not supported");
-                    if (std.mem.eql(u8, f.name, key)) {
+                inline for (info.field_names, info.field_types, info.field_attrs, 0..) |fName, fType, fAttrs, i| {
+                    if (fAttrs.@"comptime")
+                        @compileError("vdf: comptime field " ++ @typeName(T) ++ "." ++ fName ++ " is not supported");
+                    if (std.mem.eql(u8, fName, key)) {
                         matched = true;
-                        switch (@typeInfo(unwrapOptional(f.type))) {
+                        switch (@typeInfo(unwrapOptional(fType))) {
                             .pointer => |pi| if (pi.size == .slice and pi.child != u8) {
                                 const elem = pi.child;
                                 const items = try parseArrayOccurrence(elem, parser, allocator, options);
                                 defer allocator.free(items);
-                                const cur: []const elem = if (@typeInfo(f.type) == .optional)
-                                    @field(r, f.name) orelse &.{}
+                                const cur: []const elem = if (@typeInfo(fType) == .optional)
+                                    @field(r, fName) orelse &.{}
                                 else
-                                    @field(r, f.name);
+                                    @field(r, fName);
                                 const out = try allocator.alloc(elem, cur.len + items.len);
                                 @memcpy(out[0..cur.len], cur);
                                 @memcpy(out[cur.len..], items);
-                                @field(r, f.name) = out;
+                                @field(r, fName) = out;
                                 counts[i] += items.len;
                             } else {
-                                try setScalarField(T, f.name, f.type, &r, parser, allocator, options, &seen[i]);
+                                try setScalarField(T, fName, fType, &r, parser, allocator, options, &seen[i]);
                             },
                             .array => |ai| if (ai.child != u8) {
                                 const items = try parseArrayOccurrence(ai.child, parser, allocator, options);
                                 defer allocator.free(items);
                                 if (counts[i] + items.len > ai.len) return error.LengthMismatch;
-                                @memcpy(@field(r, f.name)[counts[i]..][0..items.len], items);
+                                @memcpy(@field(r, fName)[counts[i]..][0..items.len], items);
                                 counts[i] += items.len;
                             } else {
-                                try setScalarField(T, f.name, f.type, &r, parser, allocator, options, &seen[i]);
+                                try setScalarField(T, fName, fType, &r, parser, allocator, options, &seen[i]);
                             },
                             else => {
-                                try setScalarField(T, f.name, f.type, &r, parser, allocator, options, &seen[i]);
+                                try setScalarField(T, fName, fType, &r, parser, allocator, options, &seen[i]);
                             },
                         }
                     }
@@ -402,14 +401,14 @@ fn parseKeyValues(comptime T: type, parser: *Parser, allocator: Allocator, optio
         }
     }
 
-    inline for (fields, 0..) |f, i| {
+    inline for (info.field_names, info.field_types, info.field_attrs, 0..) |fName, fType, fAttrs, i| {
         if (!seen[i]) {
-            if (isRepeatable(f.type)) {
+            if (isRepeatable(fType)) {
                 // List fields default to empty.
-            } else if (@typeInfo(f.type) == .optional) {
-                @field(r, f.name) = null;
-            } else if (f.defaultValue()) |default| {
-                @field(r, f.name) = default;
+            } else if (@typeInfo(fType) == .optional) {
+                @field(r, fName) = null;
+            } else if (fAttrs.defaultValue(fType)) |default| {
+                @field(r, fName) = default;
             } else {
                 return error.MissingField;
             }
