@@ -4,7 +4,7 @@ NOTE: This entire repo is written entirely by AI, I did this because I could not
 
 A Valve VDF (KeyValues) parser for Zig that deserializes directly into plain Zig structs via comptime reflection.
 
-* Zero dependencies, requires **Zig 0.16.0+**
+* Zero dependencies, requires **Zig 0.17.1+**
 * Strings point into the source/arena — no NUL-terminated copies
 * All owned allocations live in one arena, freed with `deinit()`
 * Handles `//` and `/* */` comments, `#` directives, and UTF-8 BOMs
